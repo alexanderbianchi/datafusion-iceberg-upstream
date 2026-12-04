@@ -20,9 +20,10 @@
 /// session's Iceberg configuration and ArrowReaderOptions extension.
 #[derive(Debug, Clone, Default)]
 pub struct IcebergTableProviderOptions {
-    /// Override the table's scan runtime. Discovery is polled on its I/O runtime
-    /// and readers use its I/O/CPU handles. Metadata lookup still runs on the
-    /// caller. The application must keep the underlying runtimes alive.
+    /// Override the table's scan runtime. Eager discovery is polled on its I/O
+    /// runtime and readers receive its I/O/CPU handles. Metadata lookup and
+    /// consumption of lazy task streams remain on the caller. The application
+    /// must keep the underlying runtimes alive.
     pub runtime: Option<iceberg::Runtime>,
     /// Reject appends and, when installed on a catalog builder, catalog DDL.
     /// Detached tables are always read-only regardless of this setting.

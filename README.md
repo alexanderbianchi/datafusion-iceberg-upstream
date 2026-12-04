@@ -112,8 +112,9 @@ let detached = IcebergTableProvider::from_table(table, snapshot_id)?
 
 Catalog settings apply to discovered and fixed tables. Read-only catalogs reject
 appends and SQL DDL; directly constructed providers can independently restrict
-appends. Scan runtime overrides cover discovery and readers, not catalog metadata
-lookup. Dropping a scan future cancels its spawned discovery. Keep the supplied
+appends. Scan runtime overrides cover eager discovery and reader runtime handles,
+not catalog metadata lookup or polling lazy task streams. Dropping a scan future
+cancels its spawned discovery. Keep the supplied
 runtime alive for the duration of the queries.
 
 The SQL factory accepts `OPTIONS ('iceberg.snapshot_id' '123')`, selecting both
