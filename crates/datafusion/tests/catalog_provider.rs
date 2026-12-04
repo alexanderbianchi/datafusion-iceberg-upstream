@@ -27,7 +27,7 @@ use datafusion::execution::context::SessionContext;
 use datafusion::parquet::arrow::PARQUET_FIELD_ID_META_KEY;
 use iceberg::spec::{NestedField, PrimitiveType, Schema, Type};
 use iceberg::{NamespaceIdent, TableIdent};
-use iceberg_datafusion::IcebergCatalogProvider;
+use iceberg_datafusion::{IcebergCatalogProvider, IcebergTableProviderOptions};
 use iceberg_datafusion_test_tools::FixtureCatalog;
 
 /// The schema of the tables here: `foo1 INT NOT NULL, foo2 STRING NOT NULL`.
@@ -205,6 +205,45 @@ async fn fixed_catalog_exposes_only_configured_tables() -> Result<(), Box<dyn Er
             .is_err()
     );
     assert!(ctx.sql("DROP TABLE fixed.sales.orders").await.is_err());
+    Ok(())
+}
+
+#[tokio::test]
+async fn read_only_catalog_rejects_append_without_changing_the_table()
+-> Result<(), Box<dyn Error>> {
+    let fixtures = FixtureCatalog::try_new().await?;
+    let ident = TableIdent::from_strs(["sales", "orders"])?;
+    fixtures.table(ident.clone(), foo_schema()).create().await?;
+    let ctx = SessionContext::new();
+    ctx.register_catalog(
+        "readonly",
+        Arc::new(
+            IcebergCatalogProvider::catalog_builder(fixtures.catalog())
+                .with_table_options(IcebergTableProviderOptions {
+                    read_only: true,
+                    ..Default::default()
+                })
+                .build()
+                .await?,
+        ),
+    );
+
+    let error = ctx
+        .sql("INSERT INTO readonly.sales.orders VALUES (42, 'paid')")
+        .await?
+        .collect()
+        .await
+        .unwrap_err();
+    insta::assert_snapshot!(error.to_string(), @"This feature is not implemented: Write operations are disabled for this Iceberg table");
+    assert!(
+        fixtures
+            .catalog()
+            .load_table(&ident)
+            .await?
+            .metadata()
+            .current_snapshot()
+            .is_none()
+    );
     Ok(())
 }
 

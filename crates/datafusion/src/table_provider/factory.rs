@@ -21,14 +21,14 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use datafusion::catalog::{Session, TableProvider, TableProviderFactory};
-use datafusion::common::{TableReference, not_impl_err};
+use datafusion::common::{TableReference, not_impl_err, plan_datafusion_err};
 use datafusion::error::Result;
 use datafusion::logical_expr::CreateExternalTable;
 use iceberg::TableIdent;
 use iceberg::io::{FileIOBuilder, LocalFsStorageFactory, StorageFactory};
 use iceberg::table::StaticTable;
 
-use super::IcebergTableProvider;
+use super::{IcebergTableProvider, IcebergTableProviderOptions};
 use crate::to_datafusion_error;
 
 /// A factory that implements DataFusion's `TableProviderFactory` to create [`IcebergTableProvider`] instances.
@@ -99,20 +99,26 @@ use crate::to_datafusion_error;
 #[derive(Debug, Default)]
 pub struct IcebergTableProviderFactory {
     storage_factory: Option<Arc<dyn StorageFactory>>,
+    table_options: IcebergTableProviderOptions,
 }
 
 impl IcebergTableProviderFactory {
     pub fn new() -> Self {
-        Self {
-            storage_factory: None,
-        }
+        Self::default()
     }
 
     /// Create a new factory with a custom storage factory for creating FileIO instances.
     pub fn new_with_storage_factory(storage_factory: Arc<dyn StorageFactory>) -> Self {
         Self {
             storage_factory: Some(storage_factory),
+            ..Self::default()
         }
+    }
+
+    /// Applies process-local settings to every table created by this factory.
+    pub fn with_table_options(mut self, options: IcebergTableProviderOptions) -> Self {
+        self.table_options = options;
+        self
     }
 }
 
@@ -126,7 +132,18 @@ impl TableProviderFactory for IcebergTableProviderFactory {
         let metadata_file_path = check_cmd(cmd)?;
 
         let table_name = &cmd.name;
-        let options = &cmd.options;
+        let mut options = cmd.options.clone();
+        // Snapshot selection is not a storage property.
+        let snapshot_id = options
+            .remove("iceberg.snapshot_id")
+            .map(|id| {
+                id.parse::<i64>().map_err(|error| {
+                    plan_datafusion_err!(
+                        "iceberg.snapshot_id must be a valid Iceberg snapshot ID: {error}"
+                    )
+                })
+            })
+            .transpose()?;
 
         let table_name_with_ns = complement_namespace_if_necessary(table_name);
 
@@ -138,13 +155,14 @@ impl TableProviderFactory for IcebergTableProviderFactory {
         let table = create_static_table(
             table_name_with_ns,
             metadata_file_path,
-            options,
+            &options,
             storage_factory,
         )
         .await?
         .into_table();
 
-        let provider = IcebergTableProvider::from_table(table, None)?;
+        let provider = IcebergTableProvider::from_table(table, snapshot_id)?
+            .with_options(self.table_options.clone());
 
         Ok(Arc::new(provider))
     }

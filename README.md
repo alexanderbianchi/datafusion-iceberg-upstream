@@ -94,6 +94,33 @@ let archive = IcebergCatalogProvider::static_builder()
     .build()?;
 ```
 
+Use `IcebergTableProviderOptions` to supply a scan runtime or disable writes:
+
+```rust
+let options = IcebergTableProviderOptions {
+    runtime: Some(runtime),
+    read_only: true,
+};
+let reporting = IcebergCatalogProvider::catalog_builder(client)
+    .with_table_options(options.clone())
+    .build().await?;
+let factory = IcebergTableProviderFactory::new_with_storage_factory(storage)
+    .with_table_options(options.clone());
+let detached = IcebergTableProvider::from_table(table, snapshot_id)?
+    .with_options(options);
+```
+
+Catalog settings apply to discovered and fixed tables. Read-only catalogs reject
+appends and SQL DDL; directly constructed providers can independently restrict
+appends. Scan runtime overrides cover discovery and readers, not catalog metadata
+lookup. Dropping a scan future cancels its spawned discovery. Keep the supplied
+runtime alive for the duration of the queries.
+
+The SQL factory accepts `OPTIONS ('iceberg.snapshot_id' '123')`, selecting both
+historical schema and data. This option is removed before creating storage.
+Eager planning and reader settings remain session options under
+`iceberg.execution` (or typed `ArrowReaderOptions` for reader overrides).
+
 The workspace uses a pinned `iceberg-rust` Git revision. Applications that
 also depend on Iceberg crates should use the same revision shown in
 [`Cargo.toml`](Cargo.toml) so Cargo uses one Iceberg crate source.
